@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Wadi Hanifah Metrics Map</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    #map { height: 90vh; width: 100%; }
+    .legend { background:white; padding:10px; line-height:18px; color:#555; }
+    .legend i { width:18px; height:18px; float:left; margin-right:8px; opacity:0.7; }
+    .controls { margin:10px; }
+  </style>
+</head>
+<body>
+
+<div class="controls">
+  Year: 
+  <select id="yearSelect"></select>
+  Metric: 
+  <select id="metricSelect">
+    <option value="AGB_Carbon_Total">Carbon (t)</option>
+    <option value="CanopyArea_ha">Canopy (ha)</option>
+    <option value="VHI_pct">VHI (%)</option>
+    <option value="SurvivalRate_pct">Survival (%)</option>
+  </select>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  var map = L.map('map').setView([24.54637, 46.7497], 11);
+
+  // Base map
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  var studyAreaLayer;
+  var metricsData;
+  var yearSelect = document.getElementById('yearSelect');
+  var metricSelect = document.getElementById('metricSelect');
+
+  // Load metrics data first
+  fetch('WadiHanifah_Metrics_2016_2025.geojson')
+    .then(res => res.json())
+    .then(data => {
+      metricsData = data.features;
+
+      // Populate year dropdown
+      var years = [...new Set(metricsData.map(f => f.properties.Year))].sort();
+      years.forEach(y => {
+        var option = document.createElement('option');
+        option.value = y;
+        option.text = y;
+        yearSelect.appendChild(option);
+      });
+
+      // Initial map layer
+      updateLayer();
+    });
+
+  // Color scale
+  function getColor(value, metric) {
+    if(metric === 'AGB_Carbon_Total') return value>500?'#00441b':value>250?'#238b45':value>100?'#66c2a4':'#ccece6';
+    if(metric === 'CanopyArea_ha') return value>100?'#005a32':value>50?'#238b45':value>20?'#66c2a4':'#ccece6';
+    if(metric === 'VHI_pct') return value>80?'#004d00':value>60?'#238b45':value>40?'#66c2a4':'#ccece6';
+    if(metric === 'SurvivalRate_pct') return value>80?'#003300':value>60?'#006600':value>40?'#66cc66':'#ccffcc';
+    return '#ccc';
+  }
+
+  // Update map layer based on selected year and metric
+  function updateLayer() {
+    var selectedYear = parseFloat(yearSelect.value);
+    var selectedMetric = metricSelect.value;
+
+    if(studyAreaLayer) map.removeLayer(studyAreaLayer);
+
+    var metricFeature = metricsData.find(f => f.properties.Year === selectedYear);
+    if(!metricFeature) return;
+
+    fetch('WadiHanifah_ProjectArea.geojson')
+      .then(res => res.json())
+      .then(areaData => {
+        studyAreaLayer = L.geoJSON(areaData, {
+          style: {
+            color: 'black', // border
+            weight: 2,
+            fillOpacity: 0.6,
+            fillColor: getColor(metricFeature.properties[selectedMetric], selectedMetric)
+          },
+          onEachFeature: function(f, layer) {
+            var props = metricFeature.properties;
+            layer.bindPopup(
+              `<b>Year:</b> ${props.Year}<br>` +
+              `<b>Carbon:</b> ${props.AGB_Carbon_Total.toFixed(2)}<br>` +
+              `<b>Canopy (ha):</b> ${props.CanopyArea_ha.toFixed(2)}<br>` +
+              `<b>VHI (%):</b> ${props.VHI_pct.toFixed(2)}<br>` +
+              `<b>Survival (%):</b> ${props.SurvivalRate_pct.toFixed(2)}`
+            );
+          }
+        }).addTo(map);
+      });
+  }
+
+  yearSelect.addEventListener('change', updateLayer);
+  metricSelect.addEventListener('change', updateLayer);
+
+  // Legend
+  var legend = L.control({position:'bottomright'});
+  legend.onAdd = function(map) {
+    var div = L.DomUtil.create('div','legend');
+    div.innerHTML += '<i style="background:#00441b"></i> High<br>';
+    div.innerHTML += '<i style="background:#238b45"></i> Medium<br>';
+    div.innerHTML += '<i style="background:#66c2a4"></i> Low<br>';
+    div.innerHTML += '<i style="background:#ccece6"></i> Very Low<br>';
+    return div;
+  };
+  legend.addTo(map);
+
+</script>
+
+</body>
+</html>
